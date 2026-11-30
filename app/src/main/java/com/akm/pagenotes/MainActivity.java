@@ -99,15 +99,22 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setAuto(String json) {
-            getSharedPreferences(AutoPost.PREF, 0).edit().putString("cfg", json).putBoolean("on", true)
-                    .putString("done", "[]").apply();
-            AutoJobService.start(getApplicationContext());
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    AutoPost.run(getApplicationContext());
+            android.content.SharedPreferences sp = getSharedPreferences(AutoPost.PREF, 0);
+            String done = sp.getString("done", "[]");
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(sp.getString("cfg", "{}"));
+                org.json.JSONObject n = new org.json.JSONObject(json);
+                // পেজ বা সময় বদলালে আগের হিসাব মুছে নতুন করে শুরু; নইলে একই দিনের পোস্ট দুইবার হবে
+                if (!(o.optString("pageId").equals(n.optString("pageId"))
+                        && o.optString("time").equals(n.optString("time")))) {
+                    done = "[]";
                 }
-            }).start();
+            } catch (Exception e) {
+                done = "[]";
+            }
+            sp.edit().putString("cfg", json).putBoolean("on", true).putString("done", done).apply();
+            AutoJobService.start(getApplicationContext());
+            AutoJobService.runNow(getApplicationContext(), true);
         }
 
         @JavascriptInterface

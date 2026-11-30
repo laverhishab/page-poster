@@ -102,7 +102,7 @@ nav button span{display:block;font-size:21px;line-height:1.2}nav button.on{color
 <select id="aiprov"><option value="gemini">Google Gemini</option><option value="claude">Claude (Anthropic)</option></select>
 <input id="aimodel" placeholder="মডেল (খালি রাখলে ডিফল্ট)"><input id="aikey" type="password" placeholder="AI API Key">
 <button class="b" onclick="saveCfg();toast('সেটিংস সেভ হয়েছে')">💾 সেভ</button></div>
-<div class="small" style="text-align:center">Page Post · সংস্করণ 2.13</div>
+<div class="small" style="text-align:center">Page Post · সংস্করণ 2.16</div>
 </section>
 
 </main>
@@ -120,11 +120,11 @@ function enc(s){return encodeURIComponent(s)}
 function toast(t){var m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(function(){m.style.display='none'},4000)}
 function ls(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
 function st(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){toast('জায়গা শেষ! পুরনো পোস্ট বা ছবি মুছুন');return false}}
-function tab(n){['new','list','ai','set'].forEach(function(t){$('tab-'+t).classList.toggle('hide',t!==n);$('nv-'+t).classList.toggle('on',t===n)});st('tab',n);window.scrollTo(0,0)}
+function tab(n){['new','list','ai','set'].forEach(function(t){$('tab-'+t).classList.toggle('hide',t!==n);$('nv-'+t).classList.toggle('on',t===n)});st('tab',n);if(n==='ai')autoSt();window.scrollTo(0,0)}
 function toggle(id){$(id).classList.toggle('hide')}
 function esc(s){return String(s).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
 function loc(ms){return new Date(ms-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16)}
-var cfg=ls('cfg',{}),pages=ls('pages',[]),posts=ls('posts',null),editId=null,imgData=[];
+var busy={},cfg=ls('cfg',{}),pages=ls('pages',[]),posts=ls('posts',null),editId=null,imgData=[];
 if(!posts){posts=ls('notes',[]).map(function(n){return{id:n.id,t:n.t,text:n.text,img:'',when:0,status:n.posted?'posted':'draft'}});
  ls('sched',[]).forEach(function(x){posts.push({id:x.id,t:x.id,text:x.text,img:'',when:x.when*1000,status:'scheduled',page:x.page})});st('posts',posts)}
 function byId(id){return posts.filter(function(x){return x.id===id})[0]}
@@ -153,8 +153,8 @@ function render(){
   var s={draft:'📝 ড্রাফট',scheduled:(x.when&&x.when<Date.now()?'✅ সময় পার, ফেসবুকে প্রকাশিত':'⏰ FB-তে শিডিউল হয়েছে'),posted:'✅ পোস্ট হয়েছে'}[x.status];
   d.innerHTML=(x.n?'<div class="th" id="t'+x.id+'"></div>':'')+'<p>'+esc(x.text||'(শুধু ছবি)')+'</p><div class="small"><span class="bd '+(x.status==='scheduled'&&x.when&&x.when<Date.now()?'posted':x.status)+'">'+s+'</span>'+(x.when?' · 🕒 '+new Date(x.when).toLocaleString():'')+(x.page?' · 📄 '+esc(x.page):'')+(x.n?' · 📷 '+x.n:'')+'</div>'+cdHtml(x)+
   (x.err?'<div class="small" style="color:#e41e3f">⚠️ '+esc(x.err)+'</div>':'')+
-  (x.status==='draft'?'<button class="b" onclick="fbSend(byId('+x.id+'),false)">🚀 এখনই</button><button class="b" onclick="fbSend(byId('+x.id+'),true)">⏰ শিডিউল</button><button class="b g" onclick="editPost('+x.id+')">✏️ এডিট</button>':'<button class="b g" onclick="dupPost('+x.id+')">🔁 কপি করে আবার শিডিউল</button>')+
-  '<button class="b r" onclick="delPost('+x.id+')">🗑</button>';
+  (busy[x.id]?'<div class="small cdl">⏳ ফেসবুকে পাঠানো হচ্ছে... অপেক্ষা করুন</div>':x.status==='draft'?'<button class="b" onclick="fbSend(byId('+x.id+'),false)">🚀 এখনই</button><button class="b" onclick="fbSend(byId('+x.id+'),true)">⏰ শিডিউল</button><button class="b g" onclick="editPost('+x.id+')">✏️ এডিট</button>':'<button class="b g" onclick="dupPost('+x.id+')">🔁 কপি করে আবার শিডিউল</button>')+
+  (busy[x.id]?'':'<button class="b r" onclick="delPost('+x.id+')">🗑</button>');
   l.appendChild(d);
   if(x.n)iget(x.id).then(function(a){var c=document.getElementById('t'+x.id);if(c)c.innerHTML=a.slice(0,4).map(function(u){return'<img src="'+u+'">'}).join('')+(a.length>4?'<span class="small"> +'+(a.length-4)+'</span>':'')})});
  var s=$('page');s.innerHTML='';
@@ -201,10 +201,14 @@ function dupPost(id){var x=byId(id);(x.n?iget(id):Promise.resolve([])).then(func
 function delPost(id){if(!confirm('মুছে ফেলবেন? (ফেসবুকে শিডিউল হয়ে থাকলে সেটা পেজের Publishing Tools থেকে বাতিল করতে হবে)'))return;posts=posts.filter(function(x){return x.id!==id});st('posts',posts);idel(id);render()}
 function blob(d){var a=d.split(','),m=a[0].match(/:(.*?);/)[1],b=atob(a[1]),n=b.length,u=new Uint8Array(n);while(n--)u[n]=b.charCodeAt(n);return new Blob([u],{type:m})}
 function fbSend(x,sch,silent,im){
- function bad(m){if(!silent)alert(m);return Promise.resolve(false)}
+ function bad(m){if(!silent)alert(m);else if(x.status==='draft'&&!busy[x.id]){x.err=m;st('posts',posts);render()}return Promise.resolve(false)}
  var pg=pages[+$('page').value];if(!pg)return bad('কোনো পেজ সিলেক্ট করা নেই। ⚙️ সেটিংসে টোকেন দিয়ে "পেজ লোড করুন" চাপুন, তারপর পেজ সিলেক্ট করুন।');
+ if(busy[x.id])return bad('এই পোস্ট এখনো ফেসবুকে পাঠানো হচ্ছে, শেষ হওয়া পর্যন্ত অপেক্ষা করুন।');
+ if(x.status!=='draft')return bad('এই পোস্ট আগেই ফেসবুকে পাঠানো হয়েছে।');
  var ts=0;if(sch){ts=Math.floor(x.when/1000);if(!x.when||ts<Date.now()/1000+600)return bad('এই পোস্টের সময় এখন থেকে ১০ মিনিটের কম বা পার হয়ে গেছে। ✏️ এডিট করে আরও পরের সময় দিন।')}
- if(!silent&&!confirm('"'+pg.name+'" পেজে '+(sch?new Date(x.when).toLocaleString()+' এ শিডিউল':'এখনই পোস্ট')+' করবেন?'))return Promise.resolve(false);
+ busy[x.id]=1;
+ if(!silent&&!confirm('"'+pg.name+'" পেজে '+(sch?new Date(x.when).toLocaleString()+' এ শিডিউল':'এখনই পোস্ট')+' করবেন?')){delete busy[x.id];return Promise.resolve(false)}
+ render();
  if(!silent)toast('পাঠানো হচ্ছে...');
  var f=function(u,b){return fetch(u,{method:'POST',body:b}).then(function(r){return r.json()}).then(function(j){
   if(j.error)throw new Error(j.error.message+' (code '+j.error.code+(j.error.error_subcode?'/'+j.error.error_subcode:'')+')');return j})};
@@ -218,8 +222,8 @@ function fbSend(x,sch,silent,im){
      ids.forEach(function(id,i){body.append('attached_media['+i+']',JSON.stringify({media_fbid:id}))});body.append('message',x.text||'');return [base+'/feed',body]})}
   else{body.append('message',x.text);up=Promise.resolve([base+'/feed',body])}
   return up.then(function(r){var b=r[1];if(sch){b.append('published','false');b.append('scheduled_publish_time',ts)}return f(r[0],tk(b))})
- }).then(function(){x.status=sch?'scheduled':'posted';x.page=pg.name;delete x.err;st('posts',posts);render();if(!silent)toast(sch?'শিডিউল হয়েছে ✅ · '+(left(x.when)||'এখনই')+' পরে পোস্ট হবে':'পোস্ট হয়েছে ✅');return true})
- .catch(function(e){x.err=e.message;st('posts',posts);render();if(!silent)alert('ফেসবুকে পাঠানো যায়নি:\n'+e.message);return false})}
+ }).then(function(){delete busy[x.id];x.status=sch?'scheduled':'posted';x.page=pg.name;delete x.err;st('posts',posts);render();if(!silent)toast(sch?'শিডিউল হয়েছে ✅ · '+(left(x.when)||'এখনই')+' পরে পোস্ট হবে':'পোস্ট হয়েছে ✅');return true})
+ .catch(function(e){delete busy[x.id];x.err=e.message+(e.name==='TypeError'?' — নেটওয়ার্ক কেটে গেলে পোস্ট ফেসবুকে চলে গিয়ে থাকতে পারে। আবার পাঠানোর আগে পেজের Publishing Tools-এ দেখে নিন।':'');st('posts',posts);render();if(!silent)alert('ফেসবুকে পাঠানো যায়নি:\n'+x.err);return false})}
 function bulk(){
  var d=posts.filter(function(x){return x.status==='draft'}).sort(function(a,b){return a.t-b.t});
  if(!d.length){toast('কোনো ড্রাফট নেই');return}
@@ -280,6 +284,7 @@ function aiGen(){
  var topic=$('aitopic').value.trim(),n=Math.min(14,+$('ainum').value||3),gap=+$('aigap').value||24,s=$('aistart').value,auto=$('aiauto').checked;
  if(!topic){toast('বিষয় লিখুন');return}if(!s){toast('প্রথম পোস্টের সময় দিন');return}
  if(auto&&!pages[+$('page').value]){toast('আগে পেজ সিলেক্ট করুন');return}
+ if(auto&&new Date(s).getTime()<Date.now()+11*60000){alert('প্রথম পোস্টের সময় এখন থেকে অন্তত ১০ মিনিট পরের দিন (ফেসবুকের নিয়ম)। আপনার দেওয়া সময় পার হয়ে গেছে বা খুব কাছে।');return}
  var b=$('aibtn');b.disabled=true;toast('AI লিখছে...');
  var pr='তুমি একজন সোশ্যাল মিডিয়া কনটেন্ট রাইটার। ফেসবুক পেজের জন্য '+n+'টি আলাদা পোস্ট লেখো। বিষয়/নির্দেশনা: '+topic+'। প্রতিটি পোস্ট বাংলায়, ছোট ও আকর্ষণীয়, দরকারে ইমোজি ও হ্যাশট্যাগসহ। শুধু একটি JSON array দাও, যেমন ["পোস্ট ১","পোস্ট ২"]। মার্কডাউন (* বা **) ব্যবহার করবে না। অন্য কিছু লিখবে না।';
  aiCall(pr).then(function(t){
@@ -288,7 +293,8 @@ function aiGen(){
   a.slice(0,n).forEach(function(tx,i){var x={id:Date.now()+i,t:Date.now()+i,text:String(tx).replace(/\*+/g,'').trim(),img:'',when:base+i*gap*36e5,status:'draft'};posts.push(x);made.push(x)});
   st('posts',posts);render();tab('list');
   if(!auto){b.disabled=false;toast(made.length+'টি ড্রাফট তৈরি হয়েছে');return}
-  return made.reduce(function(p,x){return p.then(function(){return fbSend(x,true,true)})},Promise.resolve()).then(function(){b.disabled=false;toast('AI-র '+made.length+'টি পোস্ট ফেসবুকে শিডিউল হয়েছে ✅')})
+  return made.reduce(function(p,x){return p.then(function(){return fbSend(x,true,true)})},Promise.resolve()).then(function(){b.disabled=false;var k=made.filter(function(x){return x.status==='scheduled'}).length;
+   if(k===made.length)toast('AI-র '+k+'টি পোস্ট ফেসবুকে শিডিউল হয়েছে ✅');else alert(k+'টি শিডিউল হয়েছে, '+(made.length-k)+'টি হয়নি। 🗂️ পোস্ট ট্যাবে ওই পোস্টের নিচে লাল এরর দেখুন।')})
  }).catch(function(e){b.disabled=false;toast('এরর: '+e.message)})}
 function autoSt(){if(window.Android)$('autost').textContent='অবস্থা: '+Android.autoStatus()}
 function autoOn(){
@@ -299,9 +305,9 @@ function autoOn(){
  if(!cfg.autotopic){toast('বিষয় লিখুন');return}
  if(!cfg.autotime){toast('সময় দিন');return}
  Android.setAuto(JSON.stringify({prov:cfg.aiprov||'gemini',model:cfg.aimodel||'',key:cfg.aikey,topic:cfg.autotopic,time:cfg.autotime,pageId:pg.id,pageToken:pg.token}));
- toast('চালু হয়েছে, প্রথম রান চলছে...');setTimeout(autoSt,8000);setTimeout(autoSt,20000)}
+ toast('চালু হয়েছে, প্রথম রান চলছে...');setTimeout(autoSt,3000)}
 function autoOff(){if(window.Android){Android.stopAuto();autoSt();toast('অটো পোস্ট বন্ধ')}}
 posts.forEach(function(x){if(x.img){iput(x.id,[x.img]);x.n=1;delete x.img}});st('posts',posts);
-fillCfg();render();autoSt();tab(ls('tab','new'));setInterval(tickCd,1000);
+fillCfg();render();autoSt();tab(ls('tab','new'));setInterval(tickCd,1000);setInterval(function(){if(!$('tab-ai').classList.contains('hide'))autoSt()},4000);
 if(cfg.utoken&&!pages.length)loadPages();
 </script></body></html>

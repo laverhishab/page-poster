@@ -23,11 +23,18 @@ public class AutoPost {
     static final String PREF = "auto";
     private static final String GRAPH = "https://graph.facebook.com/v21.0/";
 
-    static synchronized String run(Context c) {
+    static String run(Context c) {
+        return run(c, false);
+    }
+
+    /** catchUp=true হলে (শুধু "চালু করুন" চাপার পর): আজকের সময় পার হয়ে গেলেও আজকের পোস্ট ~১৫ মিনিট পরে শিডিউল হবে। */
+    static synchronized String run(Context c, boolean catchUp) {
         SharedPreferences sp = c.getSharedPreferences(PREF, 0);
         if (!sp.getBoolean("on", false)) {
             return "বন্ধ";
         }
+        String stamp = new SimpleDateFormat("dd MMM HH:mm", Locale.US).format(new Date());
+        sp.edit().putString("status", stamp + " — চলছে...").apply();
         String status;
         try {
             JSONObject cfg = new JSONObject(sp.getString("cfg", "{}"));
@@ -48,12 +55,16 @@ public class AutoPost {
                 cal.set(Calendar.SECOND, 0);
                 cal.set(Calendar.MILLISECOND, 0);
                 long t = cal.getTimeInMillis();
-                if (t < now + 15 * 60000L) {
-                    continue;
-                }
                 String key = df.format(cal.getTime());
                 if (has(done, key)) {
                     continue;
+                }
+                if (t < now + 15 * 60000L) {
+                    if (d == 0 && catchUp) {
+                        t = now + 15 * 60000L;
+                    } else {
+                        continue;
+                    }
                 }
                 String text = generate(cfg, recent);
                 schedule(cfg, text, t / 1000);
@@ -61,10 +72,10 @@ public class AutoPost {
                 recent = tail(recent.put(text), 5);
                 sp.edit().putString("done", done.toString()).putString("recent", recent.toString()).apply();
                 made++;
-                status = made + "টি পোস্ট শিডিউল হয়েছে, শেষটি " + key + " " + cfg.optString("time");
+                status = made + "টি পোস্ট শিডিউল হয়েছে, শেষটি " + new SimpleDateFormat("dd MMM HH:mm", Locale.US).format(new Date(t));
             }
-        } catch (Exception e) {
-            status = "এরর: " + e.getMessage();
+        } catch (Throwable e) {
+            status = "এরর: " + e;
         }
         status = new SimpleDateFormat("dd MMM HH:mm", Locale.US).format(new Date()) + " — " + status;
         sp.edit().putString("status", status).apply();
@@ -156,7 +167,11 @@ public class AutoPost {
         OutputStream o = c.getOutputStream();
         o.write(body.getBytes("UTF-8"));
         o.close();
-        InputStream in = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+        int code = c.getResponseCode();
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        if (in == null) {
+            throw new Exception("HTTP " + code);
+        }
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
         int n;
