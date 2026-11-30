@@ -114,7 +114,24 @@ public class MainActivity extends Activity {
             }
             sp.edit().putString("cfg", json).putBoolean("on", true).putString("done", done).apply();
             AutoJobService.start(getApplicationContext());
-            AutoJobService.runNow(getApplicationContext(), true);
+            kick();
+        }
+
+        @JavascriptInterface
+        public void runAutoNow() {
+            kick();
+        }
+
+        /** অ্যাপ খোলা থাকলে সাথে সাথে চলে; পাশাপাশি সিস্টেম জবও দেওয়া থাকে (দুটো একসাথে চললে হিসাব মিলিয়ে ডুপ্লিকেট হয় না)। */
+        private void kick() {
+            final android.content.Context ctx = getApplicationContext();
+            AutoJobService.runNow(ctx, true);
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    AutoPost.run(ctx, true);
+                }
+            }).start();
         }
 
         @JavascriptInterface
@@ -126,7 +143,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String autoStatus() {
             android.content.SharedPreferences sp = getSharedPreferences(AutoPost.PREF, 0);
-            return (sp.getBoolean("on", false) ? "চালু ✅" : "বন্ধ") + "\n" + sp.getString("status", "এখনো চলেনি");
+            String v = "";
+            try {
+                v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception ignored) {
+            }
+            return (sp.getBoolean("on", false) ? "চালু ✅" : "বন্ধ") + " · v" + v + "\n"
+                    + sp.getString("status", "এখনো চলেনি — 🔄 এখনই চেক চাপুন");
         }
 
         @JavascriptInterface

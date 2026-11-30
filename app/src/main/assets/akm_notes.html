@@ -58,6 +58,12 @@ nav button span{display:block;font-size:21px;line-height:1.2}nav button.on{color
 <div class="small">⏰ সময় দিলে ফেসবুক ঠিক সময়ে নিজেই পোস্ট করবে (অ্যাপ বন্ধ থাকলেও)। এখন থেকে কমপক্ষে ১০ মিনিট পরের সময় দিন।</div>
 <button class="b" onclick="savePost()">💾 সেভ</button><button class="b" onclick="saveSched()">⏰ সেভ + শিডিউল</button><button class="b g" onclick="clearEditor()">নতুন</button>
 </div>
+<div class="card"><b>📋 অনেক পোস্ট একসাথে পেস্ট করুন</b>
+<div class="small">ChatGPT বা অন্য কোথা থেকে সব পোস্ট একসাথে কপি করে এখানে পেস্ট করুন। <b>---</b> লাইন বা <b>১. ২. ৩.</b> নম্বর দেখে নিজে আলাদা আলাদা পোস্ট বানিয়ে দেবে।</div>
+<textarea id="ptext" style="min-height:140px" placeholder="এখানে সব পোস্ট একসাথে পেস্ট করুন"></textarea>
+<button class="b g" onclick="pasteSplit()">✂️ আলাদা করুন</button>
+<div id="pprev"></div>
+</div>
 </section>
 
 <section id="tab-list" class="hide">
@@ -74,7 +80,7 @@ nav button span{display:block;font-size:21px;line-height:1.2}nav button.on{color
 <textarea id="autotopic" style="min-height:76px" placeholder="বিষয়, যেমন: ফিটনেস টিপস, রোজ একটি ছোট অনুপ্রেরণামূলক পোস্ট"></textarea>
 <input id="autotime" type="time" value="09:00">
 <div class="small" id="autost" style="white-space:pre-wrap"></div>
-<button class="b" onclick="autoOn()">▶️ চালু করুন</button><button class="b r" onclick="autoOff()">⏹ বন্ধ</button></div>
+<button class="b" onclick="autoOn()">▶️ চালু করুন</button><button class="b r" onclick="autoOff()">⏹ বন্ধ</button><button class="b g" onclick="autoNow()">🔄 এখনই চেক</button></div>
 <div class="card"><b>🤖 AI দিয়ে একবারে অনেক পোস্ট</b>
 <textarea id="aitopic" style="min-height:76px" placeholder="বিষয়/নির্দেশনা লিখুন"></textarea>
 <div class="row"><input id="ainum" type="number" min="1" max="14" value="3"><input id="aigap" type="number" min="1" value="24"></div>
@@ -102,7 +108,7 @@ nav button span{display:block;font-size:21px;line-height:1.2}nav button.on{color
 <select id="aiprov"><option value="gemini">Google Gemini</option><option value="claude">Claude (Anthropic)</option></select>
 <input id="aimodel" placeholder="মডেল (খালি রাখলে ডিফল্ট)"><input id="aikey" type="password" placeholder="AI API Key">
 <button class="b" onclick="saveCfg();toast('সেটিংস সেভ হয়েছে')">💾 সেভ</button></div>
-<div class="small" style="text-align:center">Page Post · সংস্করণ 2.16</div>
+<div class="small" style="text-align:center">Page Post · সংস্করণ 2.17</div>
 </section>
 
 </main>
@@ -124,7 +130,7 @@ function tab(n){['new','list','ai','set'].forEach(function(t){$('tab-'+t).classL
 function toggle(id){$(id).classList.toggle('hide')}
 function esc(s){return String(s).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
 function loc(ms){return new Date(ms-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16)}
-var busy={},cfg=ls('cfg',{}),pages=ls('pages',[]),posts=ls('posts',null),editId=null,imgData=[];
+var busy={},queue={},pend=[],cfg=ls('cfg',{}),pages=ls('pages',[]),posts=ls('posts',null),editId=null,imgData=[];
 if(!posts){posts=ls('notes',[]).map(function(n){return{id:n.id,t:n.t,text:n.text,img:'',when:0,status:n.posted?'posted':'draft'}});
  ls('sched',[]).forEach(function(x){posts.push({id:x.id,t:x.id,text:x.text,img:'',when:x.when*1000,status:'scheduled',page:x.page})});st('posts',posts)}
 function byId(id){return posts.filter(function(x){return x.id===id})[0]}
@@ -153,8 +159,8 @@ function render(){
   var s={draft:'📝 ড্রাফট',scheduled:(x.when&&x.when<Date.now()?'✅ সময় পার, ফেসবুকে প্রকাশিত':'⏰ FB-তে শিডিউল হয়েছে'),posted:'✅ পোস্ট হয়েছে'}[x.status];
   d.innerHTML=(x.n?'<div class="th" id="t'+x.id+'"></div>':'')+'<p>'+esc(x.text||'(শুধু ছবি)')+'</p><div class="small"><span class="bd '+(x.status==='scheduled'&&x.when&&x.when<Date.now()?'posted':x.status)+'">'+s+'</span>'+(x.when?' · 🕒 '+new Date(x.when).toLocaleString():'')+(x.page?' · 📄 '+esc(x.page):'')+(x.n?' · 📷 '+x.n:'')+'</div>'+cdHtml(x)+
   (x.err?'<div class="small" style="color:#e41e3f">⚠️ '+esc(x.err)+'</div>':'')+
-  (busy[x.id]?'<div class="small cdl">⏳ ফেসবুকে পাঠানো হচ্ছে... অপেক্ষা করুন</div>':x.status==='draft'?'<button class="b" onclick="fbSend(byId('+x.id+'),false)">🚀 এখনই</button><button class="b" onclick="fbSend(byId('+x.id+'),true)">⏰ শিডিউল</button><button class="b g" onclick="editPost('+x.id+')">✏️ এডিট</button>':'<button class="b g" onclick="dupPost('+x.id+')">🔁 কপি করে আবার শিডিউল</button>')+
-  (busy[x.id]?'':'<button class="b r" onclick="delPost('+x.id+')">🗑</button>');
+  (busy[x.id]||queue[x.id]?'<div class="small cdl">⏳ '+(busy[x.id]?'ফেসবুকে পাঠানো হচ্ছে... অপেক্ষা করুন':'শিডিউলের লাইনে আছে...')+'</div>':x.status==='draft'?'<button class="b" onclick="fbSend(byId('+x.id+'),false)">🚀 এখনই</button><button class="b" onclick="fbSend(byId('+x.id+'),true)">⏰ শিডিউল</button><button class="b g" onclick="editPost('+x.id+')">✏️ এডিট</button>':'<button class="b g" onclick="dupPost('+x.id+')">🔁 কপি করে আবার শিডিউল</button>')+
+  (busy[x.id]||queue[x.id]?'':'<button class="b r" onclick="delPost('+x.id+')">🗑</button>');
   l.appendChild(d);
   if(x.n)iget(x.id).then(function(a){var c=document.getElementById('t'+x.id);if(c)c.innerHTML=a.slice(0,4).map(function(u){return'<img src="'+u+'">'}).join('')+(a.length>4?'<span class="small"> +'+(a.length-4)+'</span>':'')})});
  var s=$('page');s.innerHTML='';
@@ -200,10 +206,11 @@ function dupPost(id){var x=byId(id);(x.n?iget(id):Promise.resolve([])).then(func
  var y={id:Date.now(),t:Date.now(),text:x.text,when:0,status:'draft',n:a.length};posts.push(y);st('posts',posts);iput(y.id,a);render();editPost(y.id,a);toast('কপি হয়েছে — এডিট করে নতুন সময় দিয়ে শিডিউল করুন')})}
 function delPost(id){if(!confirm('মুছে ফেলবেন? (ফেসবুকে শিডিউল হয়ে থাকলে সেটা পেজের Publishing Tools থেকে বাতিল করতে হবে)'))return;posts=posts.filter(function(x){return x.id!==id});st('posts',posts);idel(id);render()}
 function blob(d){var a=d.split(','),m=a[0].match(/:(.*?);/)[1],b=atob(a[1]),n=b.length,u=new Uint8Array(n);while(n--)u[n]=b.charCodeAt(n);return new Blob([u],{type:m})}
-function fbSend(x,sch,silent,im){
+function fbSend(x,sch,silent,im,q){
  function bad(m){if(!silent)alert(m);else if(x.status==='draft'&&!busy[x.id]){x.err=m;st('posts',posts);render()}return Promise.resolve(false)}
  var pg=pages[+$('page').value];if(!pg)return bad('কোনো পেজ সিলেক্ট করা নেই। ⚙️ সেটিংসে টোকেন দিয়ে "পেজ লোড করুন" চাপুন, তারপর পেজ সিলেক্ট করুন।');
  if(busy[x.id])return bad('এই পোস্ট এখনো ফেসবুকে পাঠানো হচ্ছে, শেষ হওয়া পর্যন্ত অপেক্ষা করুন।');
+ if(queue[x.id]&&!q)return bad('এই পোস্ট শিডিউলের লাইনে আছে, একটু অপেক্ষা করুন।');
  if(x.status!=='draft')return bad('এই পোস্ট আগেই ফেসবুকে পাঠানো হয়েছে।');
  var ts=0;if(sch){ts=Math.floor(x.when/1000);if(!x.when||ts<Date.now()/1000+600)return bad('এই পোস্টের সময় এখন থেকে ১০ মিনিটের কম বা পার হয়ে গেছে। ✏️ এডিট করে আরও পরের সময় দিন।')}
  busy[x.id]=1;
@@ -224,6 +231,10 @@ function fbSend(x,sch,silent,im){
   return up.then(function(r){var b=r[1];if(sch){b.append('published','false');b.append('scheduled_publish_time',ts)}return f(r[0],tk(b))})
  }).then(function(){delete busy[x.id];x.status=sch?'scheduled':'posted';x.page=pg.name;delete x.err;st('posts',posts);render();if(!silent)toast(sch?'শিডিউল হয়েছে ✅ · '+(left(x.when)||'এখনই')+' পরে পোস্ট হবে':'পোস্ট হয়েছে ✅');return true})
  .catch(function(e){delete busy[x.id];x.err=e.message+(e.name==='TypeError'?' — নেটওয়ার্ক কেটে গেলে পোস্ট ফেসবুকে চলে গিয়ে থাকতে পারে। আবার পাঠানোর আগে পেজের Publishing Tools-এ দেখে নিন।':'');st('posts',posts);render();if(!silent)alert('ফেসবুকে পাঠানো যায়নি:\n'+x.err);return false})}
+function sendAll(list,cb){
+ list.forEach(function(x){queue[x.id]=1});render();var ok=0;
+ list.reduce(function(p,x,i){return p.then(function(){toast('শিডিউল হচ্ছে '+(i+1)+'/'+list.length);return fbSend(x,true,true,null,true)}).then(function(r){delete queue[x.id];if(r)ok++})},Promise.resolve())
+  .then(function(){st('posts',posts);render();cb(ok)})}
 function bulk(){
  var d=posts.filter(function(x){return x.status==='draft'}).sort(function(a,b){return a.t-b.t});
  if(!d.length){toast('কোনো ড্রাফট নেই');return}
@@ -234,8 +245,8 @@ function bulk(){
  if(!go.length){alert('কোনো ড্রাফটে বৈধ সময় নেই। প্রথম পোস্টের সময় (এখন থেকে ১০ মিনিট পরের) দিন।');return}
  if(!confirm(go.length+'টি ড্রাফট ফেসবুকে শিডিউল হবে। চালিয়ে যাবেন?'))return;
  var b=$('bbtn'),ok=0;b.disabled=true;toast('শিডিউল হচ্ছে... অ্যাপ বন্ধ করবেন না');
- go.reduce(function(p,x,i){return p.then(function(){toast('শিডিউল হচ্ছে '+(i+1)+'/'+go.length);return fbSend(x,true,true)}).then(function(r){if(r)ok++})},Promise.resolve()).then(function(){
-  b.disabled=false;st('posts',posts);render();alert(ok+'টি শিডিউল হয়েছে'+(ok<go.length?'\n'+(go.length-ok)+'টি হয়নি — ওই পোস্টের নিচে লাল এরর দেখুন':''))})}
+ sendAll(go,function(ok){
+  b.disabled=false;alert(ok+'টি শিডিউল হয়েছে'+(ok<go.length?'\n'+(go.length-ok)+'টি হয়নি — ওই পোস্টের নিচে লাল এরর দেখুন':''))})}
 function importPages(t){
  var i=t.indexOf('{'),j=t.lastIndexOf('}');if(i<0||j<i)return 0;
  try{var o=JSON.parse(t.slice(i,j+1)),a=o.data||[];
@@ -270,7 +281,9 @@ function fbLogin(){saveCfg();if(!cfg.appId){toast('আগে Facebook App ID দ
  if(window.Android)Android.fbLogin(cfg.appId);else toast('শুধু অ্যাপে চলবে')}
 function openFb(){if(window.Android)Android.openFb();else window.open('https://m.facebook.com')}
 window.onFbToken=function(t){cfg.utoken=t;st('cfg',cfg);$('utoken').value=t;toast('লগইন সফল, পেজ লোড হচ্ছে...');loadPages()};
-function aiCall(prompt){
+function aiCall(prompt){return new Promise(function(ok,no){var t=setTimeout(function(){no(new Error('AI ৯০ সেকেন্ডেও উত্তর দেয়নি — নেটওয়ার্ক বা API Key দেখুন'))},90000);
+ aiCall0(prompt).then(function(v){clearTimeout(t);ok(v)},function(e){clearTimeout(t);no(e)})})}
+function aiCall0(prompt){
  var m=cfg.aimodel,k=cfg.aikey;
  if(cfg.aiprov==='claude')return fetch('https://api.anthropic.com/v1/messages',{method:'POST',
   headers:{'content-type':'application/json','x-api-key':k,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
@@ -286,16 +299,68 @@ function aiGen(){
  if(auto&&!pages[+$('page').value]){toast('আগে পেজ সিলেক্ট করুন');return}
  if(auto&&new Date(s).getTime()<Date.now()+11*60000){alert('প্রথম পোস্টের সময় এখন থেকে অন্তত ১০ মিনিট পরের দিন (ফেসবুকের নিয়ম)। আপনার দেওয়া সময় পার হয়ে গেছে বা খুব কাছে।');return}
  var b=$('aibtn');b.disabled=true;toast('AI লিখছে...');
- var pr='তুমি একজন সোশ্যাল মিডিয়া কনটেন্ট রাইটার। ফেসবুক পেজের জন্য '+n+'টি আলাদা পোস্ট লেখো। বিষয়/নির্দেশনা: '+topic+'। প্রতিটি পোস্ট বাংলায়, ছোট ও আকর্ষণীয়, দরকারে ইমোজি ও হ্যাশট্যাগসহ। শুধু একটি JSON array দাও, যেমন ["পোস্ট ১","পোস্ট ২"]। মার্কডাউন (* বা **) ব্যবহার করবে না। অন্য কিছু লিখবে না।';
+ var pr='তুমি একজন সোশ্যাল মিডিয়া কনটেন্ট রাইটার। ফেসবুক পেজের জন্য '+n+'টি আলাদা পোস্ট লেখো। বিষয়/নির্দেশনা: '+topic+'। নির্দেশনায় অন্য কোনো সংখ্যা লেখা থাকলেও ঠিক '+n+'টি পোস্ট দেবে। প্রতিটি পোস্ট বাংলায়, ছোট ও আকর্ষণীয়, দরকারে ইমোজি ও হ্যাশট্যাগসহ। শুধু একটি JSON array দাও, যেমন ["পোস্ট ১","পোস্ট ২"]। মার্কডাউন (* বা **) ব্যবহার করবে না। অন্য কিছু লিখবে না।';
  aiCall(pr).then(function(t){
   var a;try{a=JSON.parse(t.match(/\[[\s\S]*\]/)[0])}catch(e){a=t.split(/\n\s*\n/).filter(Boolean)}
+  if(!a.length)throw new Error('AI কোনো পোস্ট দেয়নি');
   var base=new Date(s).getTime(),made=[];
   a.slice(0,n).forEach(function(tx,i){var x={id:Date.now()+i,t:Date.now()+i,text:String(tx).replace(/\*+/g,'').trim(),img:'',when:base+i*gap*36e5,status:'draft'};posts.push(x);made.push(x)});
   st('posts',posts);render();tab('list');
   if(!auto){b.disabled=false;toast(made.length+'টি ড্রাফট তৈরি হয়েছে');return}
-  return made.reduce(function(p,x){return p.then(function(){return fbSend(x,true,true)})},Promise.resolve()).then(function(){b.disabled=false;var k=made.filter(function(x){return x.status==='scheduled'}).length;
+  sendAll(made,function(){b.disabled=false;var k=made.filter(function(x){return x.status==='scheduled'}).length;
    if(k===made.length)toast('AI-র '+k+'টি পোস্ট ফেসবুকে শিডিউল হয়েছে ✅');else alert(k+'টি শিডিউল হয়েছে, '+(made.length-k)+'টি হয়নি। 🗂️ পোস্ট ট্যাবে ওই পোস্টের নিচে লাল এরর দেখুন।')})
  }).catch(function(e){b.disabled=false;toast('এরর: '+e.message)})}
+
+var SEP=/^\s*(?:(?:[-–—_*=━═─]\s*){3,}|⸻+)\s*$/;
+var HD=/^\s*(?:#{1,6}\s+)?(?:\*\*)?\s*(?:(?:পোস্ট|post|দিন|day)\s*(?:নং|no\.?|#)?\s*(\d{1,3})(?:\s*[.)।:\-–—]\s*|\s*$)|(\d{1,3})\s*[.)।:\-–—](?:\s+|$)|(\d{1,3})\uFE0F?\u20E3\s*)/i;
+function dg(s){return s.replace(/[০-৯]/g,function(c){return '০১২৩৪৫৬৭৮৯'.indexOf(c)})}
+function hdr(l){var m=HD.exec(dg(l));return m?{n:+(m[1]||m[2]||m[3]),len:m[0].length}:null}
+function stripHdr(l){var h=hdr(l);return h?l.slice(h.len):l}
+function cleanTx(t){return t.replace(/\*\*/g,'').replace(/^[ \t]*#{1,6}[ \t]+/gm,'').replace(/^[ \t]*\*[ \t]+/gm,'• ').replace(/[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim()}
+function chainOf(g){var c=[];g.forEach(function(l,i){var h=hdr(l);if(h)c.push({i:i,n:h.n})});if(!c.length)return[];
+ var k=0;for(var z=0;z<c.length;z++)if(c[z].n===1){k=z;break}
+ var want=c[k].n,r=[];for(var j=k;j<c.length;j++)if(c[j].n===want){r.push(c[j].i);want++}return r}
+function splitPosts(raw){
+ var lines=String(raw).replace(/\r/g,'').split('\n'),groups=[],cur=[],items=[];
+ lines.forEach(function(l){if(SEP.test(l)){groups.push(cur);cur=[]}else cur.push(l)});groups.push(cur);
+ groups.forEach(function(g,gi){
+  if(!g.join('').trim())return;
+  var ch=chainOf(g);
+  if(ch.length>=2){ch.forEach(function(s,k){var e=k+1<ch.length?ch[k+1]:g.length,seg=g.slice(s,e);seg[0]=stripHdr(seg[0]);items.push({t:seg.join('\n'),h:true})});return}
+  var fi=-1;g.forEach(function(l,i){if(fi<0&&l.trim())fi=i});
+  if(hdr(g[fi])){var s2=g.slice(fi);s2[0]=stripHdr(s2[0]);items.push({t:s2.join('\n'),h:true});return}
+  if(gi===0){var hi=-1;g.forEach(function(l,i){var h=hdr(l);if(hi<0&&h&&h.n===1)hi=i});
+   if(hi>=0){var s3=g.slice(hi);s3[0]=stripHdr(s3[0]);items.push({t:s3.join('\n'),h:true});return}}
+  items.push({t:g.join('\n'),h:false})});
+ var nh=items.filter(function(x){return x.h}).length,dropped=0;
+ if(nh>=2&&nh>=items.length*0.6){while(items.length&&!items[0].h){items.shift();dropped++}while(items.length&&!items[items.length-1].h){items.pop();dropped++}}
+ var posts=items.map(function(x){return cleanTx(x.t)}).filter(function(t){return t.length>=2});
+ return{posts:posts,dropped:dropped}}
+function pasteSplit(){
+ var raw=$('ptext').value;if(!raw.trim()){toast('আগে পোস্টগুলো পেস্ট করুন');return}
+ var r=splitPosts(raw);pend=r.posts;var v=$('pprev');
+ if(!pend.length){v.innerHTML='<div class="small" style="color:#e41e3f">কোনো পোস্ট পাওয়া যায়নি</div>';return}
+ var li=pend.map(function(t,i){var f=t.split('\n')[0];return'<div class="small">'+(i+1)+'. '+esc(f.length>48?f.slice(0,48)+'…':f)+'</div>'}).join('');
+ v.innerHTML='<div class="small cdl" style="margin-top:10px">✅ '+pend.length+'টি পোস্ট পাওয়া গেছে'+(r.dropped?' (শুরু/শেষের '+r.dropped+'টি ভূমিকা-উপসংহার অংশ বাদ)':'')+'</div>'
+  +(pend.length===1?'<div class="small">১টাই পাওয়া গেছে। আলাদা করতে প্রতিটি পোস্টের মাঝে <b>---</b> লাইন দিন বা ১. ২. ৩. নম্বর দিন।</div>':'')
+  +'<div class="note" style="max-height:190px;overflow:auto;margin-top:8px">'+li+'</div>'
+  +'<div class="row"><input id="pstart" type="datetime-local"><input id="pgap" type="number" min="1" value="24"></div>'
+  +'<div class="small">প্রথম পোস্টের সময় · কত ঘণ্টা পরপর (শিডিউল করতে চাইলে)</div>'
+  +'<button class="b" onclick="pasteMake(true)">⏰ ড্রাফট + শিডিউল</button><button class="b g" onclick="pasteMake(false)">📝 শুধু ড্রাফট</button>'}
+function pasteMake(sched){
+ var a=pend.slice();if(!a.length)return;
+ var s=$('pstart')?$('pstart').value:'',gap=+($('pgap')&&$('pgap').value)||24,base=s?new Date(s).getTime():0;
+ if(sched){
+  if(!pages[+$('page').value]){alert('আগে পেজ সিলেক্ট করুন');return}
+  if(!base||base<Date.now()+11*60000){alert('প্রথম পোস্টের সময় এখন থেকে অন্তত ১০ মিনিট পরের দিন (ফেসবুকের নিয়ম)।');return}
+  if(base+(a.length-1)*gap*36e5>Date.now()+74*864e5){alert('ফেসবুক সর্বোচ্চ ৭৫ দিন পর পর্যন্ত শিডিউল করতে দেয়। ঘণ্টার ব্যবধান কমান বা পোস্ট কম দিন।');return}
+  if(!confirm(a.length+'টি পোস্ট ফেসবুকে '+gap+' ঘণ্টা পরপর শিডিউল হবে। চালিয়ে যাবেন?'))return}
+ var made=a.map(function(tx,i){var x={id:Date.now()+i,t:Date.now()+i,text:tx,when:sched?base+i*gap*36e5:0,status:'draft'};posts.push(x);return x});
+ pend=[];$('ptext').value='';$('pprev').innerHTML='';
+ if(!st('posts',posts))return;render();tab('list');
+ if(!sched){toast(made.length+'টি ড্রাফট তৈরি হয়েছে — নিচে "সব ড্রাফট একসাথে শিডিউল" দিয়ে সময় দিতে পারেন');return}
+ toast('শিডিউল হচ্ছে... অ্যাপ বন্ধ করবেন না');
+ sendAll(made,function(ok){alert(ok+'টি শিডিউল হয়েছে'+(ok<made.length?'\n'+(made.length-ok)+'টি হয়নি — ওই পোস্টের নিচে লাল এরর দেখুন':''))})}
 function autoSt(){if(window.Android)$('autost').textContent='অবস্থা: '+Android.autoStatus()}
 function autoOn(){
  saveCfg();var pg=pages[+$('page').value];
@@ -306,6 +371,7 @@ function autoOn(){
  if(!cfg.autotime){toast('সময় দিন');return}
  Android.setAuto(JSON.stringify({prov:cfg.aiprov||'gemini',model:cfg.aimodel||'',key:cfg.aikey,topic:cfg.autotopic,time:cfg.autotime,pageId:pg.id,pageToken:pg.token}));
  toast('চালু হয়েছে, প্রথম রান চলছে...');setTimeout(autoSt,3000)}
+function autoNow(){if(!window.Android){toast('শুধু অ্যাপে চলবে');return}Android.runAutoNow();toast('চেক চলছে...');setTimeout(autoSt,3000);setTimeout(autoSt,15000)}
 function autoOff(){if(window.Android){Android.stopAuto();autoSt();toast('অটো পোস্ট বন্ধ')}}
 posts.forEach(function(x){if(x.img){iput(x.id,[x.img]);x.n=1;delete x.img}});st('posts',posts);
 fillCfg();render();autoSt();tab(ls('tab','new'));setInterval(tickCd,1000);setInterval(function(){if(!$('tab-ai').classList.contains('hide'))autoSt()},4000);
